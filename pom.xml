@@ -6,7 +6,7 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.1.2</version>
+    <version>4.2.0</version>
     <relativePath/>
   </parent>
 
@@ -20,11 +20,11 @@
     <java.version>25</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Runtime dependency versions -->
-    <s3kit.version>1.0.0-SNAPSHOT</s3kit.version>
+    <s3kit.version>1.2.0-SNAPSHOT</s3kit.version>
     <!-- Test dependency versions -->
     <testcontainers.version>2.0.5</testcontainers.version>
     <!-- Plugin dependency versions -->
-    <maven-versions-plugin.version>2.23.0</maven-versions-plugin.version>
+    <maven-versions-plugin.version>2.25.3</maven-versions-plugin.version>
   </properties>
 
   <dependencies>
