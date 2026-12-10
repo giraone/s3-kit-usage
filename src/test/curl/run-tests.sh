@@ -80,6 +80,32 @@ check_contains "list of unknown scope is empty" '"keys":[]' "$(cat "$LAST_BODY")
 AUTH_USER=- request GET "/s3/list/$SCOPE"
 check_status "list without credentials is rejected" 401
 
+echo "== download disposition, download uri, path validation"
+request GET "/s3/download/$SCOPE/small.txt"
+if header Content-Disposition | grep -q .; then fail "inline download has no Content-Disposition"; else pass "inline download has no Content-Disposition"; fi
+request GET "/s3/download/$SCOPE/small.txt?as-attachment=true"
+check_contains "attachment download has Content-Disposition" "attachment" "$(header Content-Disposition)"
+request POST "/s3/upload/$SCOPE/uri.txt" -H "Content-Type: text/plain" --data-binary "@$RESOURCES/small.txt"
+check_contains "upload response has downloadUri" "/s3/download/$SCOPE/uri.txt" "$(cat "$LAST_BODY")"
+request GET "/s3/download/$SCOPE/a..b"
+check_status "object id with .. is rejected" 400
+request GET "/s3/download/$SCOPE/a@b"
+check_status "object id with invalid character is rejected" 400
+
+echo "== pre-signed urls (direct access to S3 without credentials)"
+request GET "/s3/pre-signed/$SCOPE/presigned.txt?method=PUT"
+check_status "create pre-signed PUT url" 200
+PUT_URL="$(sed -E 's/.*"url":"([^"]*)".*/\1/; s/\\u0026/\&/g' "$LAST_BODY")"
+curl -s -o /dev/null -w '%{http_code}' -X PUT -H "Content-Type: text/plain" --data-binary "@$RESOURCES/small.txt" "$PUT_URL" > "$WORK_DIR/put.status"
+check_eq "upload with pre-signed PUT url" "200" "$(cat "$WORK_DIR/put.status")"
+request GET "/s3/pre-signed/$SCOPE/presigned.txt?method=GET&cache-control-seconds=60"
+check_status "create pre-signed GET url" 200
+GET_URL="$(sed -E 's/.*"url":"([^"]*)".*/\1/; s/\\u0026/\&/g' "$LAST_BODY")"
+curl -s -o "$WORK_DIR/presigned.out" "$GET_URL"
+check_same_file "download with pre-signed GET url" "$RESOURCES/small.txt" "$WORK_DIR/presigned.out"
+AUTH_USER=- request GET "/s3/pre-signed/$SCOPE/presigned.txt"
+check_status "pre-signed url without credentials is rejected" 401
+
 echo "== delete object"
 request DELETE "/s3/delete/$SCOPE/small.txt"
 check_status "delete object" 204

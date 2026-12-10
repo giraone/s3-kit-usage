@@ -20,18 +20,36 @@ The *rustfs* S3 service has an admin UI on `http://localhost:9001` with user/pas
 The S3 key is `{scope}/{objectId}`.
 
 | Method and path                        | Description                                                                                                                      |
-|----------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+|-----------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
 | `POST /s3/upload/{scope}/{objectId}`   | Body is streamed to S3. Content type and length from the headers.<br>Without `Content-Length` (chunked) a multipart upload is used. |
-| `GET /s3/download/{scope}/{objectId}`  | Streams the object to the client.                                                                                                |
+| `GET /s3/download/{scope}/{objectId}[?as-attachment=true]` | Streams the object to the client (inline, or with `Content-Disposition: attachment`).                                  |
 | `HEAD /s3/head/{scope}/{objectId}`     | 200 if the object exists, 404 otherwise.                                                                                         |
 | `DELETE /s3/delete/{scope}/{objectId}` | Deletes the object (204).                                                                                                        |
 | `GET /s3/list/{scope}[?prefix=]`       | Lists the keys of the scope,<br>optionally restricted to objectIds starting with `prefix` (JSON `{bucket, keys}`).                  |
+| `GET /s3/pre-signed/{scope}/{objectId}[?method=GET\|PUT&cache-control-seconds=n]` | Pre-signed URL (JSON `{url, method, expiresAt}`) for direct download/upload at S3 without credentials. Validity: `demo.pre-signed-validity` (default 1h). |
 | `POST /s3/multipart-upload/{scope}`    | `multipart/form-data`; the part `name` is the `objectId`.<br>Content type and size from the part.                                   |
 
+Scopes and object ids may only contain letters, digits, `_`, `.`, `-` and spaces (no `..`), otherwise `400`.
+Upload responses contain a `downloadUri`.
+
 ```
-curl -u user-a:change-me -H 'Content-Type: text/plain' --data-binary @file.txt localhost:8080/s3/upload/my-scope/file.txt
-curl -u user-a:change-me -o out.txt localhost:8080/s3/download/my-scope/file.txt
-curl -u user-a:change-me -F 'file.txt=@file.txt' -F 'other.bin=@other.bin' localhost:8080/s3/multipart-upload/my-scope
+curl -u user-a:change-me -H 'Content-Type: text/plain' --data-binary @src/test/curl/resources/small.txt localhost:8080/s3/upload/my-scope/small.txt
+curl -u user-a:change-me -o out.txt localhost:8080/s3/download/my-scope/small.txt
+
+curl -u user-a:change-me -H 'Content-Type: text/plain' --data-binary @src/test/curl/resources/document.pdf localhost:8080/s3/upload/my-scope/document.pdf
+curl -u user-a:change-me -o out.pdf localhost:8080/s3/download/my-scope/document.pdf
+
+# multipart upload
+curl -u user-a:change-me -F 'image.png=@src/test/curl/resources/image.png' -F 'data.json=@src/test/curl/resources/data.json' localhost:8080/s3/multipart-upload/my-scope
+
+# direct presigned upload
+url1=$(curl -u user-a:change-me 'localhost:8080/s3/pre-signed/my-scope/presigned-pom.xml?method=PUT' | jq -r '.url')
+curl -X PUT --data-binary @pom.xml "$url1"
+# direct presigned download
+url2=$(curl -u user-a:change-me 'localhost:8080/s3/pre-signed/my-scope/presigned-pom.xml?method=GET' | jq -r '.url')
+# Above request results in sth. like 'http://localhost:9000/v1-01/my-scope/pom.xml?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...&X-Amz-Expires=3600&X-Amz-Signature=...'
+curl -o presigned-pom.xml "$url2"
+diff pom.xml presigned-pom.xml && echo "Content is equal"; rm presigned-pom.xml
 ```
 
 ## Buckets

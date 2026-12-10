@@ -25,7 +25,7 @@ request() {
   local method="$1" path="$2"; shift 2
   local auth=(-u "$AUTH_USER:$AUTH_PASSWORD")
   [[ "$AUTH_USER" == "-" ]] && auth=()
-  LAST_STATUS=$(curl -sS -o "$LAST_BODY" -D "$LAST_HEADERS" -w '%{http_code}' -X "$method" "${auth[@]}" "$@" "$BASE_URL$path") || LAST_STATUS="000"
+  LAST_STATUS=$(curl -sS -o "$LAST_BODY" -D "$LAST_HEADERS" -w '%{http_code}' -X "$method" ${auth[@]+"${auth[@]}"} "$@" "$BASE_URL$path") || LAST_STATUS="000"
 }
 
 # header NAME - value of a response header of the last request (case-insensitive)

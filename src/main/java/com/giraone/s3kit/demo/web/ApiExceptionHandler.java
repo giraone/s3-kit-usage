@@ -10,6 +10,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ProblemDetail> handleIllegalArgument(final IllegalArgumentException e) {
+        return ResponseEntity.badRequest()
+            .body(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage()));
+    }
+
     @ExceptionHandler(S3CallFailedException.class)
     public ResponseEntity<ProblemDetail> handleS3CallFailed(final S3CallFailedException e) {
         final int code = e.getHttpStatusCode();

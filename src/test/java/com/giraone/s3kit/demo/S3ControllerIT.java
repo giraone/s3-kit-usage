@@ -287,4 +287,73 @@ class S3ControllerIT {
         // assert
         assertThat(response.statusCode()).isEqualTo(401);
     }
+
+    @Test
+    void invalidObjectIdIsRejected() throws Exception {
+        // act
+        final HttpResponse<String> traversal = call("GET", "/s3/download/scope-8/a..b");
+        final HttpResponse<String> badChars = call("GET", "/s3/download/scope-8/a%40b");
+        // assert
+        assertThat(traversal.statusCode()).isEqualTo(400);
+        assertThat(badChars.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void downloadIsInlineUnlessAttachmentIsRequested() throws Exception {
+        // arrange
+        putObject("scope-9", "disp.txt");
+        // act
+        final HttpResponse<String> inline = call("GET", "/s3/download/scope-9/disp.txt");
+        final HttpResponse<String> attachment = call("GET", "/s3/download/scope-9/disp.txt?as-attachment=true");
+        // assert
+        assertThat(inline.headers().firstValue("Content-Disposition")).isEmpty();
+        assertThat(attachment.headers().firstValue("Content-Disposition"))
+            .contains("attachment; filename=\"disp.txt\"");
+    }
+
+    @Test
+    void uploadResponseContainsDownloadUri() throws Exception {
+        // act
+        final HttpResponse<String> response = client.send(HttpRequest.newBuilder(uri("/s3/upload/scope-10/uri.txt"))
+            .header("Authorization", basic("user-a", "change-me"))
+            .header("Content-Type", "text/plain")
+            .POST(BodyPublishers.ofString("content")).build(), BodyHandlers.ofString());
+        // assert
+        assertThat(response.body()).contains("\"downloadUri\":\"http://localhost:" + port + "/s3/download/scope-10/uri.txt\"");
+    }
+
+    @Test
+    void preSignedUrlsAllowUploadAndDownloadWithoutCredentials() throws Exception {
+        // arrange
+        final String content = "via pre-signed url";
+        final String putJson = call("GET", "/s3/pre-signed/scope-11/ps.txt?method=PUT").body();
+        final String getJson = call("GET", "/s3/pre-signed/scope-11/ps.txt?method=GET&cache-control-seconds=60").body();
+        final URI putUrl = URI.create(extractUrl(putJson));
+        final URI getUrl = URI.create(extractUrl(getJson));
+        // act
+        final HttpResponse<String> put = client.send(HttpRequest.newBuilder(putUrl)
+            .PUT(BodyPublishers.ofString(content)).build(), BodyHandlers.ofString());
+        final HttpResponse<String> get = client.send(HttpRequest.newBuilder(getUrl).GET().build(), BodyHandlers.ofString());
+        // assert
+        assertThat(put.statusCode()).isEqualTo(200);
+        assertThat(get.statusCode()).isEqualTo(200);
+        assertThat(get.body()).isEqualTo(content);
+        assertThat(get.headers().firstValue("Cache-Control")).contains("max-age=60");
+        assertThat(call("GET", "/s3/download/scope-11/ps.txt").body()).isEqualTo(content);
+    }
+
+    @Test
+    void preSignedUrlRequiresAuthentication() throws Exception {
+        // act
+        final HttpResponse<String> response = client.send(
+            HttpRequest.newBuilder(uri("/s3/pre-signed/scope-11/x.txt")).GET().build(), BodyHandlers.ofString());
+        // assert
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    private static String extractUrl(final String json) {
+        final String marker = "\"url\":\"";
+        final int start = json.indexOf(marker) + marker.length();
+        return json.substring(start, json.indexOf('"', start)).replace("\\u0026", "&");
+    }
 }

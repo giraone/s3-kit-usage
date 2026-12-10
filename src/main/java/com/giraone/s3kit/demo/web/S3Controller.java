@@ -1,6 +1,9 @@
 package com.giraone.s3kit.demo.web;
 
 import com.giraone.s3kit.S3Service;
+import com.giraone.s3kit.demo.config.ApplicationProperties;
+import com.giraone.s3kit.presign.PreSignedMethod;
+import com.giraone.s3kit.presign.S3PreSignedUrlService;
 import com.giraone.s3kit.demo.service.BucketResolver;
 import com.giraone.s3kit.download.S3Download;
 import com.giraone.s3kit.model.ListObjectsResult;
@@ -20,9 +23,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,10 +42,16 @@ public class S3Controller {
 
     private final S3Service s3Service;
     private final BucketResolver bucketResolver;
+    private final S3PreSignedUrlService preSignedUrlService;
+    private final ApplicationProperties applicationProperties;
 
-    public S3Controller(final S3Service s3Service, final BucketResolver bucketResolver) {
+    public S3Controller(
+        final S3Service s3Service, final BucketResolver bucketResolver,
+        final S3PreSignedUrlService preSignedUrlService, final ApplicationProperties applicationProperties) {
         this.s3Service = s3Service;
         this.bucketResolver = bucketResolver;
+        this.preSignedUrlService = preSignedUrlService;
+        this.applicationProperties = applicationProperties;
     }
 
     @PostMapping("/upload/{scope}/{objectId}")
@@ -61,17 +74,21 @@ public class S3Controller {
                 size = s3Service.uploadMultipartFile(bucket, key, contentType, body);
             }
         }
-        return ResponseEntity.ok(new UploadResult(bucket, key, size));
+        return ResponseEntity.ok(new UploadResult(bucket, key, size, downloadUri(key)));
     }
 
     @GetMapping("/download/{scope}/{objectId}")
-    public ResponseEntity<InputStreamResource> download(@PathVariable final String scope, @PathVariable final String objectId) {
+    public ResponseEntity<InputStreamResource> download(
+        @PathVariable final String scope, @PathVariable final String objectId,
+        @RequestParam(name = "as-attachment", defaultValue = "false") final boolean asAttachment) {
 
         final S3Download download = s3Service.fetch(bucketResolver.resolveBucket(scope), key(scope, objectId));
         final ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
             .contentType(download.contentType() != null
-                ? MediaType.parseMediaType(download.contentType()) : MediaType.APPLICATION_OCTET_STREAM)
-            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + download.fileName() + "\"");
+                ? MediaType.parseMediaType(download.contentType()) : MediaType.APPLICATION_OCTET_STREAM);
+        if (asAttachment) {
+            builder.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + download.fileName() + "\"");
+        }
         if (download.contentLength() != null) {
             builder.contentLength(download.contentLength());
         }
@@ -94,7 +111,7 @@ public class S3Controller {
                 try (InputStream in = file.getInputStream()) {
                     s3Service.uploadSingleFile(bucket, key, file.getSize(), contentType, in);
                 }
-                results.add(new UploadResult(bucket, key, file.getSize()));
+                results.add(new UploadResult(bucket, key, file.getSize(), downloadUri(key)));
             }
         }
         return ResponseEntity.ok(results);
@@ -121,12 +138,35 @@ public class S3Controller {
     public ResponseEntity<ListResult> list(
         @PathVariable final String scope, @RequestParam(required = false, defaultValue = "") final String prefix) {
 
-        final String bucket = bucketResolver.resolveBucket(scope);
-        final ListObjectsResult result = s3Service.listObjects(bucket, key(scope, prefix));
+        final String bucket = bucketResolver.resolveBucket(PathValidator.validate("scope", scope));
+        final String keyPrefix = prefix.isEmpty()
+            ? scope + S3Service.PATH_DELIMITER : key(scope, prefix);
+        final ListObjectsResult result = s3Service.listObjects(bucket, keyPrefix);
         return ResponseEntity.ok(new ListResult(bucket, result.keys()));
     }
 
+    /**
+     * Creates a pre-signed URL, so a client can download (GET) or upload (PUT) directly from/to S3.
+     */
+    @GetMapping("/pre-signed/{scope}/{objectId}")
+    public ResponseEntity<PreSignedResult> preSigned(
+        @PathVariable final String scope, @PathVariable final String objectId,
+        @RequestParam(defaultValue = "GET") final PreSignedMethod method,
+        @RequestParam(name = "cache-control-seconds", defaultValue = "0") final int cacheControlSeconds) {
+
+        final String bucket = bucketResolver.resolveBucket(PathValidator.validate("scope", scope));
+        final Duration validity = applicationProperties.preSignedValidity();
+        final URI url = preSignedUrlService.createPreSignedUrl(
+            bucket, key(scope, objectId), method, validity, cacheControlSeconds);
+        return ResponseEntity.ok(new PreSignedResult(url.toString(), method.name(), Instant.now().plus(validity)));
+    }
+
     private static String key(final String scope, final String objectId) {
-        return scope + S3Service.PATH_DELIMITER + objectId;
+        return PathValidator.validate("scope", scope) + S3Service.PATH_DELIMITER
+            + PathValidator.validate("objectId", objectId);
+    }
+
+    private static String downloadUri(final String key) {
+        return ServletUriComponentsBuilder.fromCurrentContextPath().path("/s3/download/").path(key).toUriString();
     }
 }
