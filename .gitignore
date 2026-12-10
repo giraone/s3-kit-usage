@@ -4,6 +4,7 @@
 
 /_*.*
 docs/_*.md
+docker/data/
 
 ######################
 # IntelliJ
