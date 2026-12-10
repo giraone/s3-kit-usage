@@ -1,6 +1,6 @@
 # s3kit-demo
 
-Spring Boot demo for the [s3-kit library](https://github.com/giraone/s3-kit/README.md) library.
+Spring Boot demo for the [s3-kit library](https://github.com/giraone/s3-kit/README.md).
 
 ## Build and run
 
