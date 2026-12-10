@@ -1,7 +1,7 @@
 services:
 
   s3:
-    image: rustfs/rustfs:1.0.3
+    image: rustfs/rustfs:1.0.7
     hostname: s3
     container_name: s3
     depends_on:
