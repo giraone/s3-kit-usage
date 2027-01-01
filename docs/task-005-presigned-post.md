@@ -38,3 +38,9 @@ consists of the bucket URL **and** form fields, which the client sends unchanged
 - `s3-kit`: `mvn clean install` - 43 tests, 0 failures.
 - `s3-kit-usage`: `mvn clean verify` - 17 integration tests, 0 failures.
 - `src/test/curl/run-tests.sh` against the running demo and rustfs 1.1.0: 79 passed, 0 failed.
+
+--
+
+## Costs
+
+`Model Opus 5.6; Reasoning Default; 0.98$; 1.3K input tokens; 21.8K output tokens`
