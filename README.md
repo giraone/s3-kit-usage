@@ -27,6 +27,7 @@ The S3 key is `{scope}/{objectId}`.
 | `DELETE /s3/delete/{scope}/{objectId}` | Deletes the object (204).                                                                                                        |
 | `GET /s3/list/{scope}[?prefix=]`       | Lists the keys of the scope,<br>optionally restricted to objectIds starting with `prefix` (JSON `{bucket, keys}`).                  |
 | `GET /s3/pre-signed/{scope}/{objectId}[?method=GET\|PUT&cache-control-seconds=n]` | Pre-signed URL (JSON `{url, method, expiresAt}`) for direct download/upload at S3 without credentials. Validity: `demo.pre-signed-validity` (default 1h). |
+| `GET /s3/pre-signed/{scope}/{objectId}?method=POST[&content-type=t]` | Pre-signed POST (JSON `{url, method, expiresAt, formFields}`) for uploads with an HTML form (`multipart/form-data`).<br>All `formFields` must be sent unchanged, followed by the content in the field `file`. |
 | `POST /s3/multipart-upload/{scope}`    | `multipart/form-data`; the part `name` is the `objectId`.<br>Content type and size from the part.                                   |
 
 Scopes and object ids may only contain letters, digits, `_`, `.`, `-` and spaces (no `..`), otherwise `400`.
@@ -50,6 +51,11 @@ url2=$(curl -u user-a:change-me 'localhost:8080/s3/pre-signed/my-scope/presigned
 # Above request results in sth. like 'http://localhost:9000/v1-01/my-scope/pom.xml?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...&X-Amz-Expires=3600&X-Amz-Signature=...'
 curl -o presigned-pom.xml "$url2"
 diff pom.xml presigned-pom.xml && echo "Content is equal"; rm presigned-pom.xml
+
+# direct presigned upload with a form (POST)
+json=$(curl -u user-a:change-me 'localhost:8080/s3/pre-signed/my-scope/presigned-post.xml?method=POST&content-type=text/xml')
+fields=(); while IFS= read -r field; do fields+=(--form-string "$field"); done < <(jq -r '.formFields | to_entries[] | "\(.key)=\(.value)"' <<< "$json" | tr -d '\r')
+curl "${fields[@]}" -F 'file=@pom.xml' "$(jq -r '.url' <<< "$json")"
 ```
 
 ## Buckets
@@ -70,7 +76,10 @@ temporary files by Tomcat (threshold 1 MB), downloads stream from S3 to the resp
 src/test/curl/run-tests.sh            # BASE_URL, AUTH_USER, AUTH_PASSWORD can be overridden
 ```
 
+With *s3mock* use `S3_VERIFIES_SIGNATURE=false`, because it does not verify signatures (skips the check, that a
+manipulated pre-signed POST is rejected).
+
 `lib.sh` is a reusable helper library (`request`, `header`, `check_status`, `check_eq`, `check_contains`,
-`check_same_file`, `native_path`, `make_file`, `wait_for_server`, `summary`) for further manual tests. `run-tests.sh` reports
+`check_same_file`, `json_string`, `native_path`, `make_file`, `wait_for_server`, `summary`) for further manual tests. `run-tests.sh` reports
 PASS/FAIL per check and exits with a non-zero code on failures. The example files in `src/test/curl/resources/`
 (text, JSON, PNG, 1 MiB binary) are used; a 12 MiB file is generated per run.

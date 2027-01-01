@@ -57,3 +57,7 @@
 
 - Normal unit test use the Suffix 'Test', `MyServiceTest`.
 - Integration tests with `@SpringBootTest` use the suffix `IT`, e.g. `MyServiceIT`.
+
+## Performing tasks
+
+When you perform tasks read from a task file, like `docs/task-xxx.md`, append a summary of the task outcome and changes to the task file.

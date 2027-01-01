@@ -1,3 +1,8 @@
+# 1.3.2-SNAPSHOT (2027-01-01)
+
+- Use s3-kit 1.3.2-SNAPSHOT.
+- Pre-signed POST uploads (HTML forms): `GET /s3/pre-signed/{scope}/{objectId}?method=POST[&content-type=...]`.
+
 # 1.3.1-SNAPSHOT (2027-01-01)
 
 - Use s3-kit 1.3.1-SNAPSHOT.

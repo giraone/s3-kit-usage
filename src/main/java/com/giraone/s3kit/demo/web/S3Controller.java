@@ -3,6 +3,8 @@ package com.giraone.s3kit.demo.web;
 import com.giraone.s3kit.S3Service;
 import com.giraone.s3kit.demo.config.ApplicationProperties;
 import com.giraone.s3kit.presign.PreSignedMethod;
+import com.giraone.s3kit.presign.PreSignedPost;
+import com.giraone.s3kit.presign.S3PreSignedPostService;
 import com.giraone.s3kit.presign.S3PreSignedUrlService;
 import com.giraone.s3kit.demo.service.BucketResolver;
 import com.giraone.s3kit.download.S3Download;
@@ -43,14 +45,17 @@ public class S3Controller {
     private final S3Service s3Service;
     private final BucketResolver bucketResolver;
     private final S3PreSignedUrlService preSignedUrlService;
+    private final S3PreSignedPostService preSignedPostService;
     private final ApplicationProperties applicationProperties;
 
     public S3Controller(
         final S3Service s3Service, final BucketResolver bucketResolver,
-        final S3PreSignedUrlService preSignedUrlService, final ApplicationProperties applicationProperties) {
+        final S3PreSignedUrlService preSignedUrlService, final S3PreSignedPostService preSignedPostService,
+        final ApplicationProperties applicationProperties) {
         this.s3Service = s3Service;
         this.bucketResolver = bucketResolver;
         this.preSignedUrlService = preSignedUrlService;
+        this.preSignedPostService = preSignedPostService;
         this.applicationProperties = applicationProperties;
     }
 
@@ -146,19 +151,27 @@ public class S3Controller {
     }
 
     /**
-     * Creates a pre-signed URL, so a client can download (GET) or upload (PUT) directly from/to S3.
+     * Creates a pre-signed URL, so a client can download (GET) or upload (PUT, POST) directly from/to S3.
+     * For POST (multipart/form-data) the result contains also the form fields, the client has to send.
      */
     @GetMapping("/pre-signed/{scope}/{objectId}")
     public ResponseEntity<PreSignedResult> preSigned(
         @PathVariable final String scope, @PathVariable final String objectId,
         @RequestParam(defaultValue = "GET") final PreSignedMethod method,
-        @RequestParam(name = "cache-control-seconds", defaultValue = "0") final int cacheControlSeconds) {
+        @RequestParam(name = "cache-control-seconds", defaultValue = "0") final int cacheControlSeconds,
+        @RequestParam(name = "content-type", required = false) final String contentType) {
 
         final String bucket = bucketResolver.resolveBucket(PathValidator.validate("scope", scope));
         final Duration validity = applicationProperties.preSignedValidity();
-        final URI url = preSignedUrlService.createPreSignedUrl(
-            bucket, key(scope, objectId), method, validity, cacheControlSeconds);
-        return ResponseEntity.ok(new PreSignedResult(url.toString(), method.name(), Instant.now().plus(validity)));
+        final String key = key(scope, objectId);
+        final Instant expiresAt = Instant.now().plus(validity);
+        if (method == PreSignedMethod.POST) {
+            final PreSignedPost post = preSignedPostService.createPreSignedPost(bucket, key, contentType, validity);
+            return ResponseEntity.ok(
+                new PreSignedResult(post.url().toString(), method.name(), expiresAt, post.formFields()));
+        }
+        final URI url = preSignedUrlService.createPreSignedUrl(bucket, key, method, validity, cacheControlSeconds);
+        return ResponseEntity.ok(new PreSignedResult(url.toString(), method.name(), expiresAt, null));
     }
 
     private static String key(final String scope, final String objectId) {

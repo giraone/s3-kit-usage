@@ -33,6 +33,11 @@ header() {
   grep -i "^$1:" "$LAST_HEADERS" | tail -1 | sed -e "s/^[^:]*:[[:space:]]*//" -e 's/\r$//'
 }
 
+# json_string NAME - value of a string property in the JSON body of the last request (without nested quotes)
+json_string() {
+  sed -E "s/.*\"$1\":\"([^\"]*)\".*/\\1/; s/\\\\u0026/\\&/g" "$LAST_BODY"
+}
+
 pass() { PASSED=$((PASSED + 1)); echo "${GREEN}PASS${RESET} $1"; }
 fail() { FAILED=$((FAILED + 1)); echo "${RED}FAIL${RESET} $1${2:+ - $2}"; }
 

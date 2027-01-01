@@ -103,6 +103,26 @@ check_status "create pre-signed GET url" 200
 GET_URL="$(sed -E 's/.*"url":"([^"]*)".*/\1/; s/\\u0026/\&/g' "$LAST_BODY")"
 curl -s -o "$WORK_DIR/presigned.out" "$GET_URL"
 check_same_file "download with pre-signed GET url" "$RESOURCES/small.txt" "$WORK_DIR/presigned.out"
+request GET "/s3/pre-signed/$SCOPE/presigned-post.png?method=POST&content-type=image/png"
+check_status "create pre-signed POST" 200
+check_contains "pre-signed POST response has method" '"method":"POST"' "$(cat "$LAST_BODY")"
+POST_URL="$(json_string url)"
+POST_FIELDS=()
+for name in key Content-Type x-amz-algorithm x-amz-credential x-amz-date policy x-amz-signature; do
+  POST_FIELDS+=(--form-string "$name=$(json_string "$name")")
+done
+POST_FILE="file=@$(native_path "$RESOURCES/image.png")"
+# A manipulated key must be rejected, because it is part of the signed policy (not verified by s3mock)
+if [[ "${S3_VERIFIES_SIGNATURE:-true}" == "true" ]]; then
+  POST_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --form-string "key=$SCOPE/other.png" "${POST_FIELDS[@]:2}" -F "$POST_FILE" "$POST_URL")"
+  check_eq "upload with pre-signed POST and other key is rejected" "403" "$POST_STATUS"
+fi
+POST_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${POST_FIELDS[@]}" -F "$POST_FILE" "$POST_URL")"
+check_contains "upload with pre-signed POST" "|$POST_STATUS|" "|200|204|"
+request GET "/s3/download/$SCOPE/presigned-post.png"
+check_status "download of pre-signed POST upload" 200
+check_contains "download of pre-signed POST upload content type" "image/png" "$(header Content-Type)"
+check_same_file "download of pre-signed POST upload content" "$RESOURCES/image.png" "$LAST_BODY"
 AUTH_USER=- request GET "/s3/pre-signed/$SCOPE/presigned.txt"
 check_status "pre-signed url without credentials is rejected" 401
 

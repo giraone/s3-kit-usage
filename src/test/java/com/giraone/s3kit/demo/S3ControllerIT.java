@@ -9,6 +9,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -340,6 +342,31 @@ class S3ControllerIT {
         assertThat(get.body()).isEqualTo(content);
         assertThat(get.headers().firstValue("Cache-Control")).contains("max-age=60");
         assertThat(call("GET", "/s3/download/scope-11/ps.txt").body()).isEqualTo(content);
+    }
+
+    @Test
+    void preSignedPostAllowsFormUploadWithoutCredentials() throws Exception {
+        // arrange
+        final String content = "via pre-signed post";
+        final JsonNode json = new ObjectMapper().readTree(
+            call("GET", "/s3/pre-signed/scope-12/post.txt?method=POST&content-type=text/plain").body());
+        final StringBuilder body = new StringBuilder();
+        json.get("formFields").properties().forEach(field -> body.append("--").append(BOUNDARY)
+            .append("\r\nContent-Disposition: form-data; name=\"").append(field.getKey()).append("\"\r\n\r\n")
+            .append(field.getValue().asString()).append("\r\n"));
+        body.append("--").append(BOUNDARY)
+            .append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"post.txt\"\r\n\r\n")
+            .append(content).append("\r\n--").append(BOUNDARY).append("--\r\n");
+        // act
+        final HttpResponse<String> post = client.send(HttpRequest.newBuilder(URI.create(json.get("url").asString()))
+            .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
+            .POST(BodyPublishers.ofString(body.toString())).build(), BodyHandlers.ofString());
+        final HttpResponse<String> download = call("GET", "/s3/download/scope-12/post.txt");
+        // assert
+        assertThat(json.get("method").asString()).isEqualTo("POST");
+        assertThat(post.statusCode()).isBetween(200, 204);
+        assertThat(download.body()).isEqualTo(content);
+        assertThat(download.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).startsWith("text/plain"));
     }
 
     @Test

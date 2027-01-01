@@ -12,7 +12,7 @@
 
   <groupId>com.giraone.s3</groupId>
   <artifactId>s3kit-demo</artifactId>
-  <version>1.3.1-SNAPSHOT</version>
+  <version>1.3.2-SNAPSHOT</version>
   <name>s3kit-demo</name>
   <description>Demo application for the s3-kit library</description>
 
@@ -20,7 +20,7 @@
     <java.version>25</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Runtime dependency versions -->
-    <s3kit.version>1.3.1-SNAPSHOT</s3kit.version>
+    <s3kit.version>1.3.2-SNAPSHOT</s3kit.version>
     <!-- Test dependency versions -->
     <testcontainers.version>2.0.5</testcontainers.version>
     <!-- Plugin dependency versions -->
