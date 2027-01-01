@@ -28,6 +28,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -367,6 +368,52 @@ class S3ControllerIT {
         assertThat(post.statusCode()).isBetween(200, 204);
         assertThat(download.body()).isEqualTo(content);
         assertThat(download.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).startsWith("text/plain"));
+    }
+
+    @Test
+    void preSignedBatchWithDefaultsCreatesUsablePutUrls() throws Exception {
+        // act
+        final HttpResponse<String> response = call("GET", "/s3/pre-signed-batch");
+        final JsonNode json = new ObjectMapper().readTree(response.body());
+        final HttpResponse<String> put = client.send(
+            HttpRequest.newBuilder(URI.create(json.get(99).get("url").asString()))
+                .PUT(BodyPublishers.ofString("batch")).build(), BodyHandlers.ofString());
+        // assert
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("generation-time-in-ms"))
+            .hasValueSatisfying(v -> assertThat(Double.parseDouble(v)).isPositive());
+        assertThat(json.isArray()).isTrue();
+        assertThat(json.valueStream().map(r -> r.get("url").asString())).hasSize(100).doesNotHaveDuplicates();
+        assertThat(json.valueStream().map(r -> r.get("method").asString())).containsOnly("PUT");
+        assertThat(put.statusCode()).isEqualTo(200);
+        assertThat(call("GET", "/s3/download/batch/object-100").body()).isEqualTo("batch");
+    }
+
+    @Test
+    void preSignedBatchSupportsAllVariants() throws Exception {
+        // act
+        final JsonNode get = new ObjectMapper().readTree(call("GET",
+            "/s3/pre-signed-batch?n=2&method=GET&scope=scope-13&prefix=a-&validity-seconds=60&cache-control-seconds=30").body());
+        final JsonNode post = new ObjectMapper().readTree(call("GET",
+            "/s3/pre-signed-batch?n=3&method=POST&scope=scope-13&content-type=text/plain").body());
+        // assert
+        assertThat(get.size()).isEqualTo(2);
+        assertThat(get.get(1).get("url").asString())
+            .contains("/scope-13/a-2?", "X-Amz-Expires=60", "response-cache-control=max-age%3D30");
+        assertThat(post.size()).isEqualTo(3);
+        assertThat(post.get(2).get("formFields").get("key").asString()).isEqualTo("scope-13/object-3");
+        assertThat(post.get(2).get("formFields").get("Content-Type").asString()).isEqualTo("text/plain");
+    }
+
+    @Test
+    void preSignedBatchRejectsInvalidParameters() throws Exception {
+        for (final String query : List.of("n=0", "n=10001", "method=DELETE", "scope=a..b", "prefix=a%2Fb",
+            "validity-seconds=0", "validity-seconds=604801")) {
+            // act
+            final HttpResponse<String> response = call("GET", "/s3/pre-signed-batch?" + query);
+            // assert
+            assertThat(response.statusCode()).as(query).isEqualTo(400);
+        }
     }
 
     @Test

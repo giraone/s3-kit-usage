@@ -28,6 +28,7 @@ The S3 key is `{scope}/{objectId}`.
 | `GET /s3/list/{scope}[?prefix=]`       | Lists the keys of the scope,<br>optionally restricted to objectIds starting with `prefix` (JSON `{bucket, keys}`).                  |
 | `GET /s3/pre-signed/{scope}/{objectId}[?method=GET\|PUT&cache-control-seconds=n]` | Pre-signed URL (JSON `{url, method, expiresAt}`) for direct download/upload at S3 without credentials. Validity: `demo.pre-signed-validity` (default 1h). |
 | `GET /s3/pre-signed/{scope}/{objectId}?method=POST[&content-type=t]` | Pre-signed POST (JSON `{url, method, expiresAt, formFields}`) for uploads with an HTML form (`multipart/form-data`).<br>All `formFields` must be sent unchanged, followed by the content in the field `file`. |
+| `GET /s3/pre-signed-batch[?n=100&method=GET\|PUT\|POST&scope=batch&prefix=object-&validity-seconds=n&cache-control-seconds=n&content-type=t]` | Generates `n` (default 100, max. 10000) pre-signed URLs (default `PUT`) for the objects `{scope}/{prefix}1..n`.<br>JSON array with the same elements as above. The response header `generation-time-in-ms` contains the time spent for the generation. |
 | `POST /s3/multipart-upload/{scope}`    | `multipart/form-data`; the part `name` is the `objectId`.<br>Content type and size from the part.                                   |
 
 Scopes and object ids may only contain letters, digits, `_`, `.`, `-` and spaces (no `..`), otherwise `400`.
@@ -78,6 +79,12 @@ src/test/curl/run-tests.sh            # BASE_URL, AUTH_USER, AUTH_PASSWORD can b
 
 With *s3mock* use `S3_VERIFIES_SIGNATURE=false`, because it does not verify signatures (skips the check, that a
 manipulated pre-signed POST is rejected).
+
+`presign.sh` is a performance test for the generation of pre-signed URLs:
+
+```
+src/test/curl/presign.sh [N] [METHOD] [RUNS]   # default: 100 PUT 10
+```
 
 `lib.sh` is a reusable helper library (`request`, `header`, `check_status`, `check_eq`, `check_contains`,
 `check_same_file`, `json_string`, `native_path`, `make_file`, `wait_for_server`, `summary`) for further manual tests. `run-tests.sh` reports

@@ -3,9 +3,6 @@ package com.giraone.s3kit.demo.web;
 import com.giraone.s3kit.S3Service;
 import com.giraone.s3kit.demo.config.ApplicationProperties;
 import com.giraone.s3kit.presign.PreSignedMethod;
-import com.giraone.s3kit.presign.PreSignedPost;
-import com.giraone.s3kit.presign.S3PreSignedPostService;
-import com.giraone.s3kit.presign.S3PreSignedUrlService;
 import com.giraone.s3kit.demo.service.BucketResolver;
 import com.giraone.s3kit.download.S3Download;
 import com.giraone.s3kit.model.ListObjectsResult;
@@ -29,9 +26,6 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -44,18 +38,15 @@ public class S3Controller {
 
     private final S3Service s3Service;
     private final BucketResolver bucketResolver;
-    private final S3PreSignedUrlService preSignedUrlService;
-    private final S3PreSignedPostService preSignedPostService;
+    private final PreSignedResultFactory preSignedResultFactory;
     private final ApplicationProperties applicationProperties;
 
     public S3Controller(
         final S3Service s3Service, final BucketResolver bucketResolver,
-        final S3PreSignedUrlService preSignedUrlService, final S3PreSignedPostService preSignedPostService,
-        final ApplicationProperties applicationProperties) {
+        final PreSignedResultFactory preSignedResultFactory, final ApplicationProperties applicationProperties) {
         this.s3Service = s3Service;
         this.bucketResolver = bucketResolver;
-        this.preSignedUrlService = preSignedUrlService;
-        this.preSignedPostService = preSignedPostService;
+        this.preSignedResultFactory = preSignedResultFactory;
         this.applicationProperties = applicationProperties;
     }
 
@@ -162,16 +153,9 @@ public class S3Controller {
         @RequestParam(name = "content-type", required = false) final String contentType) {
 
         final String bucket = bucketResolver.resolveBucket(PathValidator.validate("scope", scope));
-        final Duration validity = applicationProperties.preSignedValidity();
-        final String key = key(scope, objectId);
-        final Instant expiresAt = Instant.now().plus(validity);
-        if (method == PreSignedMethod.POST) {
-            final PreSignedPost post = preSignedPostService.createPreSignedPost(bucket, key, contentType, validity);
-            return ResponseEntity.ok(
-                new PreSignedResult(post.url().toString(), method.name(), expiresAt, post.formFields()));
-        }
-        final URI url = preSignedUrlService.createPreSignedUrl(bucket, key, method, validity, cacheControlSeconds);
-        return ResponseEntity.ok(new PreSignedResult(url.toString(), method.name(), expiresAt, null));
+        return ResponseEntity.ok(preSignedResultFactory.create(
+            bucket, key(scope, objectId), method, applicationProperties.preSignedValidity(),
+            cacheControlSeconds, contentType));
     }
 
     private static String key(final String scope, final String objectId) {
