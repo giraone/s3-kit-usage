@@ -1,11 +1,12 @@
 services:
 
   s3:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.1.0
     hostname: s3
     container_name: s3
     depends_on:
-      - volume-permission-helper
+      volume-permission-helper:
+        condition: service_completed_successfully
     restart: unless-stopped
     networks:
       - s3kit
@@ -13,7 +14,9 @@ services:
       - "9000:9000" # S3 API port
       - "9001:9001" # Console port
     volumes:
-      - ${CONTAINER_DATA:-./data}/s3kit/rustfs/volume:/data0
+      # Named volume instead of a bind mount: with a bind mount on a Windows host (Docker Desktop), rustfs fails to
+      # complete multipart uploads (404 NoSuchKey, "reliable_rename failed" in the log).
+      - rustfs-data:/data0
       - ${CONTAINER_DATA:-./data}/s3kit/rustfs/logs:/app/logs
     environment:
       - RUSTFS_VOLUMES=/data0
@@ -31,7 +34,7 @@ services:
   volume-permission-helper:
     image: alpine
     volumes:
-      - ${CONTAINER_DATA:-./data}/s3kit/rustfs/volume:/data0
+      - rustfs-data:/data0
       - ${CONTAINER_DATA:-./data}/s3kit/rustfs/logs:/logs
     command: >
       sh -c "
@@ -43,6 +46,9 @@ services:
     # - default RustFS runtime user is 10001:10001
     # - alternatively, run rustfs service with host-matched `user: \"<uid>:<gid>\"`
     restart: "no"
+
+volumes:
+  rustfs-data:
 
 networks:
   s3kit:

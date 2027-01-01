@@ -53,6 +53,12 @@ check_same_file() {
   if cmp -s "$2" "$3"; then pass "$1"; else fail "$1" "files differ: $2 $3"; fi
 }
 
+# native_path PATH - path usable within curl -F "name=@PATH;type=...". Git Bash on Windows converts plain path arguments
+# automatically, but garbles this combined form, so a Windows path (C:/...) is needed. Unchanged on other systems.
+native_path() {
+  if command -v cygpath > /dev/null; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+
 # make_file PATH SIZE_IN_BYTES - creates a file with random content
 make_file() {
   head -c "$2" /dev/urandom > "$1"

@@ -11,7 +11,7 @@ Tests: `mvn clean verify` (Testcontainers with `adobe/s3mock:5.2.3`).
 Run:
 
 - Run S3 service (*rustfs*) using *docker compose* locally on port 9000: `cd docker; docker compose -f docker-compose-services-rustfs.yml up -d; cd -`
-- `mvn spring-boot:run` (needs an S3 service endpoint, default `http://localhost:9090`)
+- `mvn spring-boot:run` (needs an S3 service endpoint, default S3 endpoint is `http://localhost:9000`)
 
 The *rustfs* S3 service has an admin UI on `http://localhost:9001` with user/password `minioadmin`.
 
@@ -71,6 +71,6 @@ src/test/curl/run-tests.sh            # BASE_URL, AUTH_USER, AUTH_PASSWORD can b
 ```
 
 `lib.sh` is a reusable helper library (`request`, `header`, `check_status`, `check_eq`, `check_contains`,
-`check_same_file`, `make_file`, `wait_for_server`, `summary`) for further manual tests. `run-tests.sh` reports
+`check_same_file`, `native_path`, `make_file`, `wait_for_server`, `summary`) for further manual tests. `run-tests.sh` reports
 PASS/FAIL per check and exits with a non-zero code on failures. The example files in `src/test/curl/resources/`
 (text, JSON, PNG, 1 MiB binary) are used; a 12 MiB file is generated per run.

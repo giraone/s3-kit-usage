@@ -47,9 +47,9 @@ check_same_file "chunked upload content" "$WORK_DIR/large.bin" "$LAST_BODY"
 
 echo "== multipart/form-data upload (object id = part name)"
 request POST "/s3/multipart-upload/$SCOPE" \
-  -F "form-small.txt=@$RESOURCES/small.txt;type=text/plain" \
-  -F "form-image.png=@$RESOURCES/image.png;type=image/png" \
-  -F "form-large.bin=@$WORK_DIR/large.bin;type=application/octet-stream"
+  -F "form-small.txt=@$(native_path "$RESOURCES/small.txt");type=text/plain" \
+  -F "form-image.png=@$(native_path "$RESOURCES/image.png");type=image/png" \
+  -F "form-large.bin=@$(native_path "$WORK_DIR/large.bin");type=application/octet-stream"
 check_status "multipart upload" 200
 check_contains "multipart response has first key" "$SCOPE/form-small.txt" "$(cat "$LAST_BODY")"
 for spec in "form-small.txt:$RESOURCES/small.txt:text/plain" "form-image.png:$RESOURCES/image.png:image/png" "form-large.bin:$WORK_DIR/large.bin:application/octet-stream"; do
