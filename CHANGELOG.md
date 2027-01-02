@@ -1,6 +1,6 @@
 # 1.3.2-SNAPSHOT (2027-01-02)
 
-- Use s3-kit 1.3.2-SNAPSHOT.
+- Use s3-kit 1.3.2 (released version)
 - New endpoint `POST /s3/pre-signed-post-with-wildcard` for pre-signed POST uploads with `${filename}` and conditions.
 - Object ids may contain subfolders (`path/file.txt`) in all endpoints.
 - Integration tests use `rustfs/rustfs:1.1.0` instead of `adobe/s3mock`.
