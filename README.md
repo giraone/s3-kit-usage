@@ -79,7 +79,7 @@ diff pom.xml _presigned-post.xml && echo "Content is equal"; rm _presigned-post.
 ## Buckets
 
 The demo creates 10 buckets (see [BucketMaintainer.java](src/main/java/com/giraone/s3kit/demo/service/BucketMaintainer.java).
-The objects mapped into these buckets (see [DefaultJobToBucketMapper.java](src/main/java/com/giraone/s3kit/demo/buckets/DefaultJobToBucketMapper.java).
+The objects mapped into these buckets (see [DefaultJobToBucketMapper.java](src/main/java/com/giraone/s3kit/demo/buckets/DefaultObjectToBucketMapper.java).
 
 ## Large files
 
