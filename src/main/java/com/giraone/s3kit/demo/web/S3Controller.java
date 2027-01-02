@@ -3,6 +3,7 @@ package com.giraone.s3kit.demo.web;
 import com.giraone.s3kit.S3Service;
 import com.giraone.s3kit.demo.config.ApplicationProperties;
 import com.giraone.s3kit.presign.PreSignedMethod;
+import com.giraone.s3kit.presign.S3PreSignedPostService;
 import com.giraone.s3kit.demo.service.BucketResolver;
 import com.giraone.s3kit.download.S3Download;
 import com.giraone.s3kit.model.ListObjectsResult;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -26,6 +28,7 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -156,6 +159,23 @@ public class S3Controller {
         return ResponseEntity.ok(preSignedResultFactory.create(
             bucket, key(scope, objectId), method, applicationProperties.preSignedValidity(),
             cacheControlSeconds, contentType));
+    }
+
+    /**
+     * Creates a pre-signed POST, where the object id may contain the wildcard ${filename}, so the same form can be used
+     * for files with different names. The uploads can be restricted with conditions, e.g. a content-length-range.
+     */
+    @PostMapping(path = "/pre-signed-post-with-wildcard", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PreSignedResult> preSignedPostWithWildcard(@RequestBody final PreSignedPostRequest request) {
+
+        final String scope = PathValidator.validate("scope", request.scope());
+        final String objectId = request.objectId() != null
+            ? PathValidator.validateExtended("objectId", request.objectId()) : S3PreSignedPostService.FILENAME_WILDCARD;
+        final Duration validity = request.validitySeconds() != null
+            ? Duration.ofSeconds(request.validitySeconds()) : applicationProperties.preSignedValidity();
+        return ResponseEntity.ok(preSignedResultFactory.createPost(
+            bucketResolver.resolveBucket(scope), scope + S3Service.PATH_DELIMITER + objectId, validity,
+            request.contentType(), PostConditionParser.parse(request.conditions())));
     }
 
     private static String key(final String scope, final String objectId) {

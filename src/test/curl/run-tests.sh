@@ -123,6 +123,32 @@ request GET "/s3/download/$SCOPE/presigned-post.png"
 check_status "download of pre-signed POST upload" 200
 check_contains "download of pre-signed POST upload content type" "image/png" "$(header Content-Type)"
 check_same_file "download of pre-signed POST upload content" "$RESOURCES/image.png" "$LAST_BODY"
+
+echo "== pre-signed POST with wildcard and conditions"
+request POST "/s3/pre-signed-post-with-wildcard" -H "Content-Type: application/json" --data-binary \
+  '{"scope":"'"$SCOPE"'","objectId":"wild-${filename}","conditions":[["starts-with","$key","'"$SCOPE"'/"],["content-length-range",1,100000]]}'
+check_status "create pre-signed POST with wildcard" 200
+check_contains "pre-signed POST with wildcard has key" "\"key\":\"$SCOPE/wild-\${filename}\"" "$(cat "$LAST_BODY")"
+POST_URL="$(json_string url)"
+POST_FIELDS=()
+for name in key x-amz-algorithm x-amz-credential x-amz-date policy x-amz-signature; do
+  POST_FIELDS+=(--form-string "$name=$(json_string "$name")")
+done
+# s3mock neither replaces ${filename} nor verifies the policy
+if [[ "${S3_VERIFIES_SIGNATURE:-true}" == "true" ]]; then
+  for file in small.txt data.json; do
+    POST_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${POST_FIELDS[@]}" -F "file=@$(native_path "$RESOURCES/$file")" "$POST_URL")"
+    check_contains "upload $file with wildcard" "|$POST_STATUS|" "|200|204|"
+    request GET "/s3/download/$SCOPE/wild-$file"
+    check_same_file "download of wildcard upload wild-$file" "$RESOURCES/$file" "$LAST_BODY"
+  done
+  POST_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${POST_FIELDS[@]}" -F "file=@$(native_path "$RESOURCES/medium.bin")" "$POST_URL")"
+  check_eq "upload larger than content-length-range is rejected" "400" "$POST_STATUS"
+  POST_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --form-string 'key=other/${filename}' "${POST_FIELDS[@]:2}" -F "file=@$(native_path "$RESOURCES/small.txt")" "$POST_URL")"
+  check_eq "upload with key outside of the prefix is rejected" "403" "$POST_STATUS"
+fi
+request POST "/s3/pre-signed-post-with-wildcard" -H "Content-Type: application/json" --data-binary '{"scope":"'"$SCOPE"'","conditions":[["unknown"]]}'
+check_status "invalid condition is rejected" 400
 AUTH_USER=- request GET "/s3/pre-signed/$SCOPE/presigned.txt"
 check_status "pre-signed url without credentials is rejected" 401
 

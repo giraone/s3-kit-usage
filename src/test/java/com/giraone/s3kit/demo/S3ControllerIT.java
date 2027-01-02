@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class S3ControllerIT {
 
-    private static final GenericContainer<?> S3_CONTAINER = S3MockTestContainer.create();
+    private static final GenericContainer<?> S3_CONTAINER = RustFsTestContainer.create();
     private static final int MIB = 1024 * 1024;
     private static final String BOUNDARY = "----s3kitDemoBoundary";
 
@@ -45,9 +45,9 @@ class S3ControllerIT {
 
     @DynamicPropertySource
     static void s3Properties(final DynamicPropertyRegistry registry) {
-        registry.add("s3-properties.endpoint", () -> S3MockTestContainer.endpoint(S3_CONTAINER));
-        registry.add("s3-properties.access-key", () -> S3MockTestContainer.ACCESS_KEY);
-        registry.add("s3-properties.secret-key", () -> S3MockTestContainer.SECRET_KEY);
+        registry.add("s3-properties.endpoint", () -> RustFsTestContainer.endpoint(S3_CONTAINER));
+        registry.add("s3-properties.access-key", () -> RustFsTestContainer.ACCESS_KEY);
+        registry.add("s3-properties.secret-key", () -> RustFsTestContainer.SECRET_KEY);
     }
 
     @LocalServerPort
@@ -351,23 +351,127 @@ class S3ControllerIT {
         final String content = "via pre-signed post";
         final JsonNode json = new ObjectMapper().readTree(
             call("GET", "/s3/pre-signed/scope-12/post.txt?method=POST&content-type=text/plain").body());
-        final StringBuilder body = new StringBuilder();
-        json.get("formFields").properties().forEach(field -> body.append("--").append(BOUNDARY)
-            .append("\r\nContent-Disposition: form-data; name=\"").append(field.getKey()).append("\"\r\n\r\n")
-            .append(field.getValue().asString()).append("\r\n"));
-        body.append("--").append(BOUNDARY)
-            .append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"post.txt\"\r\n\r\n")
-            .append(content).append("\r\n--").append(BOUNDARY).append("--\r\n");
         // act
-        final HttpResponse<String> post = client.send(HttpRequest.newBuilder(URI.create(json.get("url").asString()))
-            .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
-            .POST(BodyPublishers.ofString(body.toString())).build(), BodyHandlers.ofString());
+        final HttpResponse<String> post = postForm(json, "post.txt", content);
         final HttpResponse<String> download = call("GET", "/s3/download/scope-12/post.txt");
         // assert
         assertThat(json.get("method").asString()).isEqualTo("POST");
         assertThat(post.statusCode()).isBetween(200, 204);
         assertThat(download.body()).isEqualTo(content);
         assertThat(download.headers().firstValue("Content-Type")).hasValueSatisfying(v -> assertThat(v).startsWith("text/plain"));
+    }
+
+    private HttpResponse<String> postForm(final JsonNode json, final String fileName, final String content) throws Exception {
+        final StringBuilder body = new StringBuilder();
+        json.get("formFields").properties().forEach(field -> body.append("--").append(BOUNDARY)
+            .append("\r\nContent-Disposition: form-data; name=\"").append(field.getKey()).append("\"\r\n\r\n")
+            .append(field.getValue().asString()).append("\r\n"));
+        body.append("--").append(BOUNDARY)
+            .append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"").append(fileName).append("\"\r\n\r\n")
+            .append(content).append("\r\n--").append(BOUNDARY).append("--\r\n");
+        return client.send(HttpRequest.newBuilder(URI.create(json.get("url").asString()))
+            .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
+            .POST(BodyPublishers.ofString(body.toString())).build(), BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postJson(final String path, final String json) throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(path))
+            .header("Authorization", basic("user-a", "change-me"))
+            .header("Content-Type", "application/json")
+            .POST(BodyPublishers.ofString(json)).build(), BodyHandlers.ofString());
+    }
+
+    @Test
+    void preSignedPostWithWildcardUploadsFilesWithinConditions() throws Exception {
+        // arrange
+        final JsonNode json = new ObjectMapper().readTree(postJson("/s3/pre-signed-post-with-wildcard", """
+            {"scope": "scope-14", "conditions": [["starts-with", "$key", "scope-14/"], ["content-length-range", 3, 10]]}""").body());
+        // act
+        final HttpResponse<String> first = postForm(json, "first.txt", "first");
+        final HttpResponse<String> second = postForm(json, "second.txt", "second");
+        final HttpResponse<String> tooSmall = postForm(json, "small.txt", "12");
+        final HttpResponse<String> tooLarge = postForm(json, "large.txt", "12345678901");
+        // assert
+        assertThat(first.statusCode()).isBetween(200, 204);
+        assertThat(second.statusCode()).isBetween(200, 204);
+        assertThat(tooSmall.statusCode()).isEqualTo(400);
+        assertThat(tooLarge.statusCode()).isEqualTo(400);
+        assertThat(call("GET", "/s3/download/scope-14/first.txt").body()).isEqualTo("first");
+        assertThat(call("GET", "/s3/download/scope-14/second.txt").body()).isEqualTo("second");
+        assertThat(call("HEAD", "/s3/head/scope-14/large.txt").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void manipulatedPreSignedRequestsAreRejected() throws Exception {
+        // arrange
+        final ObjectMapper mapper = new ObjectMapper();
+        final String postJson = postJson("/s3/pre-signed-post-with-wildcard", "{\"scope\": \"scope-15\"}").body();
+        final JsonNode manipulatedPost = mapper.readTree(postJson.replace("scope-15/${filename}", "other/${filename}"));
+        final String putUrl = extractUrl(call("GET", "/s3/pre-signed/scope-15/a.txt?method=PUT").body());
+        // act
+        final HttpResponse<String> post = postForm(manipulatedPost, "a.txt", "content");
+        final HttpResponse<String> put = client.send(
+            HttpRequest.newBuilder(URI.create(putUrl.replace("/scope-15/a.txt", "/scope-15/b.txt")))
+                .PUT(BodyPublishers.ofString("content")).build(), BodyHandlers.ofString());
+        // assert
+        assertThat(manipulatedPost.get("formFields").get("key").asString()).isEqualTo("other/${filename}");
+        assertThat(post.statusCode()).isEqualTo(403);
+        assertThat(put.statusCode()).isEqualTo(403);
+        assertThat(call("HEAD", "/s3/head/scope-15/b.txt").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void preSignedPostWithWildcardContainsConditions() throws Exception {
+        // arrange
+        final String request = """
+            {"scope": "uploads", "objectId": "a-${filename}", "contentType": "text/plain", "validitySeconds": 60,
+             "conditions": [["starts-with", "$key", "uploads/"], ["content-length-range", 1, 1000000],
+                            ["eq", "$x-amz-meta-a", "1"], {"x-amz-meta-b": "2"}]}""";
+        // act
+        final HttpResponse<String> response = postJson("/s3/pre-signed-post-with-wildcard", request);
+        final JsonNode json = new ObjectMapper().readTree(response.body());
+        // assert
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(json.get("method").asString()).isEqualTo("POST");
+        assertThat(json.get("formFields").get("key").asString()).isEqualTo("uploads/a-${filename}");
+        assertThat(json.get("formFields").get("Content-Type").asString()).isEqualTo("text/plain");
+        assertThat(new String(Base64.getDecoder().decode(json.get("formFields").get("policy").asString()), StandardCharsets.UTF_8))
+            .contains("[\"starts-with\",\"$key\",\"uploads/a-\"]")
+            .endsWith("[\"starts-with\",\"$key\",\"uploads/\"],[\"content-length-range\",1,1000000],"
+                + "{\"x-amz-meta-a\":\"1\"},{\"x-amz-meta-b\":\"2\"}]}");
+    }
+
+    @Test
+    void preSignedPostWithWildcardHasDefaults() throws Exception {
+        // act
+        final HttpResponse<String> response = postJson("/s3/pre-signed-post-with-wildcard", "{\"scope\": \"uploads\"}");
+        // assert
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(new ObjectMapper().readTree(response.body()).get("formFields").get("key").asString())
+            .isEqualTo("uploads/${filename}");
+    }
+
+    @Test
+    void preSignedPostWithWildcardRejectsInvalidRequests() throws Exception {
+        for (final String json : List.of(
+            "{}",
+            "{\"scope\": \"${filename}\"}",
+            "{\"scope\": \"s\", \"objectId\": \"a/${filename}\"}",
+            "{\"scope\": \"s\", \"objectId\": \"${other}\"}",
+            "{\"scope\": \"s\", \"validitySeconds\": 0}",
+            "{\"scope\": \"s\", \"validitySeconds\": 9223372036854775807}",
+            "{\"scope\": \"s\", \"conditions:\": []}",
+            "{\"scope\": \"s\", \"conditions\": [null]}",
+            "{\"scope\": \"s\", \"conditions\": [[\"unknown\", \"$key\", \"a\"]]}",
+            "{\"scope\": \"s\", \"conditions\": [[\"starts-with\", \"key\", \"a\"]]}",
+            "{\"scope\": \"s\", \"conditions\": [[\"content-length-range\", 1]]}",
+            "{\"scope\": \"s\", \"conditions\": [[\"content-length-range\", 2, 1]]}",
+            "{\"scope\": \"s\", \"conditions\": [[\"content-length-range\", 1, 1.5]]}")) {
+            // act
+            final HttpResponse<String> response = postJson("/s3/pre-signed-post-with-wildcard", json);
+            // assert
+            assertThat(response.statusCode()).as(json).isEqualTo(400);
+        }
     }
 
     @Test

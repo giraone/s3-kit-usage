@@ -1,6 +1,9 @@
-# 1.3.2-SNAPSHOT (2027-01-01)
+# 1.3.2-SNAPSHOT (2027-01-02)
 
 - Use s3-kit 1.3.2-SNAPSHOT.
+- New endpoint `POST /s3/pre-signed-post-with-wildcard` for pre-signed POST uploads with `${filename}` and conditions.
+- Integration tests use `rustfs/rustfs:1.1.0` instead of `adobe/s3mock`.
+- Unknown properties in JSON request bodies are rejected with 400.
 - New endpoint `GET /s3/pre-signed-batch` to generate n pre-signed URLs and performance test `src/test/curl/presign.sh`.
 - Pre-signed POST uploads (HTML forms): `GET /s3/pre-signed/{scope}/{objectId}?method=POST[&content-type=...]`.
 

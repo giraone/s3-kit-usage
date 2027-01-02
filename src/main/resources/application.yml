@@ -7,6 +7,10 @@ spring:
       max-file-size: -1
       max-request-size: -1
       file-size-threshold: 1MB
+  jackson:
+    deserialization:
+      # A misspelled property, e.g. "condition", must not silently lead to a pre-signed POST without restrictions
+      fail-on-unknown-properties: true
 
 s3-properties:
   endpoint: ${S3_ENDPOINT:http://localhost:9000}

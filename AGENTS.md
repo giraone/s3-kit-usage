@@ -49,7 +49,7 @@
 - Whenever possible, use AssertJ (see pom.xml) for assertions in tests.
 - Avoid using mockito or other mocking libraries!
 - Use Testcontainers for integration tests with external dependencies, e.g. S3.
-  Use the pinned official `adobe/s3mock:5.2.3` image for S3 integration tests.
+  Use the pinned official `rustfs/rustfs:1.1.0` image for S3 integration tests.
 - Use AAA pattern for tests (Arrange, Act, Assert) and separate the three sections with a
   three slash comment line, like  `// arrange`, `// act`, `// assert`.
 
