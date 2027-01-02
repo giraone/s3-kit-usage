@@ -402,6 +402,84 @@ class S3ControllerIT {
     }
 
     @Test
+    void objectIdsWithSubfoldersAreSupportedByAllEndpoints() throws Exception {
+        // arrange
+        final String id = "a/b.c/file 1.txt";
+        final String urlId = id.replace(" ", "%20");
+        // act
+        final HttpResponse<String> upload = client.send(HttpRequest.newBuilder(uri("/s3/upload/scope-16/" + urlId))
+            .header("Authorization", basic("user-a", "change-me")).header("Content-Type", "text/plain")
+            .POST(BodyPublishers.ofString("content")).build(), BodyHandlers.ofString());
+        final HttpResponse<String> download = call("GET", "/s3/download/scope-16/" + urlId + "?as-attachment=true");
+        final HttpResponse<String> head = call("HEAD", "/s3/head/scope-16/" + urlId);
+        final HttpResponse<String> listFolder = call("GET", "/s3/list/scope-16?prefix=a/");
+        final HttpResponse<String> listOther = call("GET", "/s3/list/scope-16?prefix=b/");
+        final String getUrl = extractUrl(call("GET", "/s3/pre-signed/scope-16/" + urlId).body());
+        final HttpResponse<String> preSignedGet =
+            client.send(HttpRequest.newBuilder(URI.create(getUrl)).GET().build(), BodyHandlers.ofString());
+        final HttpResponse<String> batch = call("GET", "/s3/pre-signed-batch?n=1&scope=scope-16&prefix=a/");
+        final HttpResponse<String> delete = call("DELETE", "/s3/delete/scope-16/" + urlId);
+        final HttpResponse<String> headDeleted = call("HEAD", "/s3/head/scope-16/" + urlId);
+        // assert
+        assertThat(upload.statusCode()).isEqualTo(200);
+        assertThat(upload.body()).contains("\"key\":\"scope-16/" + id + "\"")
+            .contains("/s3/download/scope-16/" + urlId + "\"");
+        assertThat(download.body()).isEqualTo("content");
+        assertThat(download.headers().firstValue("Content-Disposition")).contains("attachment; filename=\"file 1.txt\"");
+        assertThat(head.statusCode()).isEqualTo(200);
+        assertThat(listFolder.body()).contains("scope-16/" + id);
+        assertThat(listOther.body()).contains("\"keys\":[]");
+        assertThat(preSignedGet.body()).isEqualTo("content");
+        assertThat(batch.body()).contains("/scope-16/a/1?");
+        assertThat(delete.statusCode()).isEqualTo(204);
+        assertThat(headDeleted.statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void formUploadsWithSubfoldersCanBeDownloaded() throws Exception {
+        // arrange
+        final JsonNode json = new ObjectMapper().readTree(postJson("/s3/pre-signed-post-with-wildcard",
+            "{\"scope\": \"scope-17\", \"objectId\": \"path/${filename}\"}").body());
+        final String multipart = "--" + BOUNDARY + "\r\nContent-Disposition: form-data; name=\"path/form.txt\"; filename=\"a.txt\"\r\n"
+            + "Content-Type: text/plain\r\n\r\nform\r\n--" + BOUNDARY + "--\r\n";
+        // act
+        final HttpResponse<String> post = postForm(json, "post.txt", "post");
+        final HttpResponse<String> multipartUpload = client.send(HttpRequest.newBuilder(uri("/s3/multipart-upload/scope-17"))
+            .header("Authorization", basic("user-a", "change-me"))
+            .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
+            .POST(BodyPublishers.ofString(multipart)).build(), BodyHandlers.ofString());
+        // assert
+        assertThat(post.statusCode()).isBetween(200, 204);
+        assertThat(multipartUpload.statusCode()).isEqualTo(200);
+        assertThat(call("GET", "/s3/download/scope-17/path/post.txt").body()).isEqualTo("post");
+        assertThat(call("GET", "/s3/download/scope-17/path/form.txt").body()).isEqualTo("form");
+    }
+
+    @Test
+    void invalidPathsAreRejected() throws Exception {
+        for (final String path : List.of("", "/", "/a/", "/a/b..c", "/a/b%40c", "/a%2Fb", "/$%7Bfilename%7D")) {
+            // act
+            final HttpResponse<String> response = call("GET", "/s3/download/scope-18" + path);
+            // assert
+            assertThat(response.statusCode()).as(path).isEqualTo(400);
+        }
+        assertThat(call("GET", "/s3/list/scope-18?prefix=a//").statusCode()).isEqualTo(400);
+    }
+
+    /** Such URLs are rejected by the firewall of Spring Security before the authentication, therefore 401. */
+    @Test
+    void notNormalizedUrlsAreRejected() throws Exception {
+        // arrange
+        putObject("scope-18", "a/b");
+        for (final String path : List.of("/a//b", "//a/b", "/a/../a/b", "/a/./b")) {
+            // act
+            final HttpResponse<String> response = call("GET", "/s3/download/scope-18" + path);
+            // assert
+            assertThat(response.statusCode()).as(path).isEqualTo(401);
+        }
+    }
+
+    @Test
     void manipulatedPreSignedRequestsAreRejected() throws Exception {
         // arrange
         final ObjectMapper mapper = new ObjectMapper();
@@ -456,7 +534,10 @@ class S3ControllerIT {
         for (final String json : List.of(
             "{}",
             "{\"scope\": \"${filename}\"}",
-            "{\"scope\": \"s\", \"objectId\": \"a/${filename}\"}",
+            "{\"scope\": \"s\", \"objectId\": \"a//${filename}\"}",
+            "{\"scope\": \"s\", \"objectId\": \"/${filename}\"}",
+            "{\"scope\": \"s\", \"objectId\": \"a/../${filename}\"}",
+            "{\"scope\": \"s/t\"}",
             "{\"scope\": \"s\", \"objectId\": \"${other}\"}",
             "{\"scope\": \"s\", \"validitySeconds\": 0}",
             "{\"scope\": \"s\", \"validitySeconds\": 9223372036854775807}",
@@ -511,7 +592,7 @@ class S3ControllerIT {
 
     @Test
     void preSignedBatchRejectsInvalidParameters() throws Exception {
-        for (final String query : List.of("n=0", "n=10001", "method=DELETE", "scope=a..b", "prefix=a%2Fb",
+        for (final String query : List.of("n=0", "n=10001", "method=DELETE", "scope=a..b", "prefix=a%2F%2Fb", "prefix=%2Fa",
             "validity-seconds=0", "validity-seconds=604801")) {
             // act
             final HttpResponse<String> response = call("GET", "/s3/pre-signed-batch?" + query);

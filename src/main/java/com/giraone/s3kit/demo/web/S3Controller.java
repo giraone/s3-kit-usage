@@ -53,13 +53,13 @@ public class S3Controller {
         this.applicationProperties = applicationProperties;
     }
 
-    @PostMapping("/upload/{scope}/{objectId}")
+    @PostMapping("/upload/{scope}/{*objectId}")
     public ResponseEntity<UploadResult> upload(
         @PathVariable final String scope, @PathVariable final String objectId, final HttpServletRequest request)
         throws IOException {
 
         final String bucket = bucketResolver.resolveBucket(scope);
-        final String key = key(scope, objectId);
+        final String key = pathKey(scope, objectId);
         final String contentType = request.getContentType() != null
             ? request.getContentType() : MediaType.APPLICATION_OCTET_STREAM_VALUE;
         final long contentLength = request.getContentLengthLong();
@@ -76,12 +76,12 @@ public class S3Controller {
         return ResponseEntity.ok(new UploadResult(bucket, key, size, downloadUri(key)));
     }
 
-    @GetMapping("/download/{scope}/{objectId}")
+    @GetMapping("/download/{scope}/{*objectId}")
     public ResponseEntity<InputStreamResource> download(
         @PathVariable final String scope, @PathVariable final String objectId,
         @RequestParam(name = "as-attachment", defaultValue = "false") final boolean asAttachment) {
 
-        final S3Download download = s3Service.fetch(bucketResolver.resolveBucket(scope), key(scope, objectId));
+        final S3Download download = s3Service.fetch(bucketResolver.resolveBucket(scope), pathKey(scope, objectId));
         final ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
             .contentType(download.contentType() != null
                 ? MediaType.parseMediaType(download.contentType()) : MediaType.APPLICATION_OCTET_STREAM);
@@ -116,17 +116,17 @@ public class S3Controller {
         return ResponseEntity.ok(results);
     }
 
-    @DeleteMapping("/delete/{scope}/{objectId}")
+    @DeleteMapping("/delete/{scope}/{*objectId}")
     public ResponseEntity<Void> delete(@PathVariable final String scope, @PathVariable final String objectId) {
 
-        s3Service.deleteObject(bucketResolver.resolveBucket(scope), key(scope, objectId));
+        s3Service.deleteObject(bucketResolver.resolveBucket(scope), pathKey(scope, objectId));
         return ResponseEntity.noContent().build();
     }
 
-    @RequestMapping(path = "/head/{scope}/{objectId}", method = RequestMethod.HEAD)
+    @RequestMapping(path = "/head/{scope}/{*objectId}", method = RequestMethod.HEAD)
     public ResponseEntity<Void> head(@PathVariable final String scope, @PathVariable final String objectId) {
 
-        final int status = s3Service.headObject(bucketResolver.resolveBucket(scope), key(scope, objectId));
+        final int status = s3Service.headObject(bucketResolver.resolveBucket(scope), pathKey(scope, objectId));
         return ResponseEntity.status(status).build();
     }
 
@@ -139,7 +139,8 @@ public class S3Controller {
 
         final String bucket = bucketResolver.resolveBucket(PathValidator.validate("scope", scope));
         final String keyPrefix = prefix.isEmpty()
-            ? scope + S3Service.PATH_DELIMITER : key(scope, prefix);
+            ? scope + S3Service.PATH_DELIMITER
+            : scope + S3Service.PATH_DELIMITER + PathValidator.validatePathPrefix("prefix", prefix);
         final ListObjectsResult result = s3Service.listObjects(bucket, keyPrefix);
         return ResponseEntity.ok(new ListResult(bucket, result.keys()));
     }
@@ -148,7 +149,7 @@ public class S3Controller {
      * Creates a pre-signed URL, so a client can download (GET) or upload (PUT, POST) directly from/to S3.
      * For POST (multipart/form-data) the result contains also the form fields, the client has to send.
      */
-    @GetMapping("/pre-signed/{scope}/{objectId}")
+    @GetMapping("/pre-signed/{scope}/{*objectId}")
     public ResponseEntity<PreSignedResult> preSigned(
         @PathVariable final String scope, @PathVariable final String objectId,
         @RequestParam(defaultValue = "GET") final PreSignedMethod method,
@@ -157,7 +158,7 @@ public class S3Controller {
 
         final String bucket = bucketResolver.resolveBucket(PathValidator.validate("scope", scope));
         return ResponseEntity.ok(preSignedResultFactory.create(
-            bucket, key(scope, objectId), method, applicationProperties.preSignedValidity(),
+            bucket, pathKey(scope, objectId), method, applicationProperties.preSignedValidity(),
             cacheControlSeconds, contentType));
     }
 
@@ -170,7 +171,7 @@ public class S3Controller {
 
         final String scope = PathValidator.validate("scope", request.scope());
         final String objectId = request.objectId() != null
-            ? PathValidator.validateExtended("objectId", request.objectId()) : S3PreSignedPostService.FILENAME_WILDCARD;
+            ? PathValidator.validatePathWithWildcard("objectId", request.objectId()) : S3PreSignedPostService.FILENAME_WILDCARD;
         final Duration validity = request.validitySeconds() != null
             ? Duration.ofSeconds(request.validitySeconds()) : applicationProperties.preSignedValidity();
         return ResponseEntity.ok(preSignedResultFactory.createPost(
@@ -180,7 +181,12 @@ public class S3Controller {
 
     private static String key(final String scope, final String objectId) {
         return PathValidator.validate("scope", scope) + S3Service.PATH_DELIMITER
-            + PathValidator.validate("objectId", objectId);
+            + PathValidator.validatePath("objectId", objectId);
+    }
+
+    /** The value of a path variable like {*objectId} always starts with the "/" following the previous segment. */
+    private static String pathKey(final String scope, final String pathVariable) {
+        return key(scope, pathVariable.startsWith(S3Service.PATH_DELIMITER) ? pathVariable.substring(1) : pathVariable);
     }
 
     private static String downloadUri(final String key) {

@@ -6,7 +6,7 @@ import java.util.List;
  * Request body for a pre-signed POST with wildcard and conditions.
  *
  * @param scope           the scope (and thereby the bucket); required
- * @param objectId        the object id, may contain the wildcard ${filename}, which is also the default
+ * @param objectId        the object id, may contain subfolders ("a/b.txt") and the wildcard ${filename}, which is also the default
  * @param contentType     the content type, the client has to use; optional
  * @param validitySeconds the validity; default is the configured validity
  * @param conditions      additional policy conditions in the notation of AWS, e.g.

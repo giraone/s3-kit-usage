@@ -17,7 +17,7 @@ The *rustfs* S3 service has an admin UI on `http://localhost:9001` with user/pas
 
 ## API (basic authentication, users `user-a` and `user-b`, password `change-me`)
 
-The S3 key is `{scope}/{objectId}`.
+The S3 key is `{scope}/{objectId}`. The `objectId` may contain subfolders, e.g. `path/file.txt`.
 
 | Method and path                        | Description                                                                                                                      |
 |-----------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
@@ -33,6 +33,8 @@ The S3 key is `{scope}/{objectId}`.
 | `POST /s3/multipart-upload/{scope}`    | `multipart/form-data`; the part `name` is the `objectId`.<br>Content type and size from the part.                                   |
 
 Scopes and object ids may only contain letters, digits, `_`, `.`, `-` and spaces (no `..`), otherwise `400`.
+Object ids may contain also `/` as separator, but not at the beginning or the end and not twice in a row (`//`).
+URLs containing `//`, `/./` or `/../` are already rejected by the firewall of Spring Security (`401`).
 Upload responses contain a `downloadUri`.
 
 ### Tests using the application's API
@@ -113,8 +115,15 @@ diff pom.xml _presigned-post.xml && echo "Content is equal"; rm _presigned-post.
 ```bash
 json=$(curl -u user-a:change-me -H 'Content-Type: application/json' -d '{"scope":"uploads","conditions":[["content-length-range",1,1000000]]}' "localhost:8080/s3/pre-signed-post-with-wildcard")
 fields=(); while IFS= read -r field; do fields+=(--form-string "$field"); done < <(jq -r '.formFields | to_entries[] | "\(.key)=\(.value)"' <<< "$json" | tr -d '\r')
-curl "${fields[@]}" -F 'file=@pom.xml' "$(jq -r '.url' <<< "$json")"
+url_post=$(jq -r '.url' <<< "$json")
+curl "${fields[@]}" -F 'file=@pom.xml' "$url_post"
 curl -u user-a:change-me localhost:8080/s3/download/uploads/pom.xml
+
+json=$(curl -u user-a:change-me -H 'Content-Type: application/json' -d '{"scope":"uploads", "objectId": "path/${filename}", "conditions":[["content-length-range",1,1000000]]}' "localhost:8080/s3/pre-signed-post-with-wildcard")
+fields=(); while IFS= read -r field; do fields+=(--form-string "$field"); done < <(jq -r '.formFields | to_entries[] | "\(.key)=\(.value)"' <<< "$json" | tr -d '\r')
+url_post=$(jq -r '.url' <<< "$json")
+curl "${fields[@]}" -F 'file=@pom.xml' "$url_post"
+curl -u user-a:change-me localhost:8080/s3/download/uploads/path/pom.xml
 ```
 
 ## Buckets

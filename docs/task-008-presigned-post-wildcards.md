@@ -70,4 +70,4 @@ because it verifies signatures and policies. The convention in both `AGENTS.md` 
 
 ## Costs
 
-`Model Opus 5.6; Reasoning Default; 1.89; 1.4 K input tokens; 33.4K output tokens`
+`Model Opus 5.6; Reasoning Default; 2.96; 1.4 K input tokens; 44.5K output tokens`

@@ -92,6 +92,21 @@ check_status "object id with .. is rejected" 400
 request GET "/s3/download/$SCOPE/a@b"
 check_status "object id with invalid character is rejected" 400
 
+echo "== object ids with subfolders"
+request POST "/s3/upload/$SCOPE/sub/folder/small.txt" -H "Content-Type: text/plain" --data-binary "@$RESOURCES/small.txt"
+check_status "upload to subfolder" 200
+check_contains "upload to subfolder response has key" "\"key\":\"$SCOPE/sub/folder/small.txt\"" "$(cat "$LAST_BODY")"
+request GET "/s3/download/$SCOPE/sub/folder/small.txt"
+check_same_file "download from subfolder" "$RESOURCES/small.txt" "$LAST_BODY"
+request GET "/s3/list/$SCOPE?prefix=sub/"
+check_contains "list of subfolder" "$SCOPE/sub/folder/small.txt" "$(cat "$LAST_BODY")"
+request DELETE "/s3/delete/$SCOPE/sub/folder/small.txt"
+check_status "delete in subfolder" 204
+request HEAD "/s3/head/$SCOPE/sub/folder/small.txt" -I
+check_status "head of deleted object in subfolder" 404
+request GET "/s3/download/$SCOPE/sub/../small.txt" --path-as-is
+check_status "path traversal is rejected (by the firewall of Spring Security, before the authentication)" 401
+
 echo "== pre-signed urls (direct access to S3 without credentials)"
 request GET "/s3/pre-signed/$SCOPE/presigned.txt?method=PUT"
 check_status "create pre-signed PUT url" 200
@@ -126,9 +141,9 @@ check_same_file "download of pre-signed POST upload content" "$RESOURCES/image.p
 
 echo "== pre-signed POST with wildcard and conditions"
 request POST "/s3/pre-signed-post-with-wildcard" -H "Content-Type: application/json" --data-binary \
-  '{"scope":"'"$SCOPE"'","objectId":"wild-${filename}","conditions":[["starts-with","$key","'"$SCOPE"'/"],["content-length-range",1,100000]]}'
+  '{"scope":"'"$SCOPE"'","objectId":"wild/${filename}","conditions":[["starts-with","$key","'"$SCOPE"'/"],["content-length-range",1,100000]]}'
 check_status "create pre-signed POST with wildcard" 200
-check_contains "pre-signed POST with wildcard has key" "\"key\":\"$SCOPE/wild-\${filename}\"" "$(cat "$LAST_BODY")"
+check_contains "pre-signed POST with wildcard has key" "\"key\":\"$SCOPE/wild/\${filename}\"" "$(cat "$LAST_BODY")"
 POST_URL="$(json_string url)"
 POST_FIELDS=()
 for name in key x-amz-algorithm x-amz-credential x-amz-date policy x-amz-signature; do
@@ -139,8 +154,8 @@ if [[ "${S3_VERIFIES_SIGNATURE:-true}" == "true" ]]; then
   for file in small.txt data.json; do
     POST_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${POST_FIELDS[@]}" -F "file=@$(native_path "$RESOURCES/$file")" "$POST_URL")"
     check_contains "upload $file with wildcard" "|$POST_STATUS|" "|200|204|"
-    request GET "/s3/download/$SCOPE/wild-$file"
-    check_same_file "download of wildcard upload wild-$file" "$RESOURCES/$file" "$LAST_BODY"
+    request GET "/s3/download/$SCOPE/wild/$file"
+    check_same_file "download of wildcard upload wild/$file" "$RESOURCES/$file" "$LAST_BODY"
   done
   POST_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${POST_FIELDS[@]}" -F "file=@$(native_path "$RESOURCES/medium.bin")" "$POST_URL")"
   check_eq "upload larger than content-length-range is rejected" "400" "$POST_STATUS"

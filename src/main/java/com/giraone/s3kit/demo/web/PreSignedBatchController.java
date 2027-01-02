@@ -66,7 +66,7 @@ public class PreSignedBatchController {
         final Duration validity = validitySeconds != null
             ? Duration.ofSeconds(validitySeconds) : applicationProperties.preSignedValidity();
         final String bucket = bucketResolver.resolveBucket(PathValidator.validate("scope", scope));
-        final String keyPrefix = scope + S3Service.PATH_DELIMITER + PathValidator.validate("prefix", prefix);
+        final String keyPrefix = scope + S3Service.PATH_DELIMITER + PathValidator.validatePathPrefix("prefix", prefix);
 
         final List<PreSignedResult> results = new ArrayList<>(n);
         final long start = System.nanoTime();
