@@ -1,7 +1,7 @@
 # Presigned URLs using POST method
 
 Add support for generating presigned URLs using POST method to [s3-kit](../../s3-kit).
-Add also integration tests using *TestContainers* to *s3-kit* prove that an upload using the POST URL works.
+Add also integration tests using *TestContainers* to *s3-kit* to prove that an upload using the POST URL works.
 Then add a new curl integration test to [src/test/curl/run-tests.sh](../src/test/curl/run-tests.sh) in this project to test endpoint `/pre-signed/{scope}/{objectId}` for method POST.
 
 ---
