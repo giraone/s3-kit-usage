@@ -35,28 +35,45 @@ Scopes and object ids may only contain letters, digits, `_`, `.`, `-` and spaces
 Upload responses contain a `downloadUri`.
 
 ```
-curl -u user-a:change-me -H 'Content-Type: text/plain' --data-binary @src/test/curl/resources/small.txt localhost:8080/s3/upload/my-scope/small.txt
-curl -u user-a:change-me -o out.txt localhost:8080/s3/download/my-scope/small.txt
+# --- Tests using the application's API ---
+scope=my-scope-$RANDOM
 
-curl -u user-a:change-me -H 'Content-Type: text/plain' --data-binary @src/test/curl/resources/document.pdf localhost:8080/s3/upload/my-scope/document.pdf
-curl -u user-a:change-me -o out.pdf localhost:8080/s3/download/my-scope/document.pdf
+curl -u user-a:change-me -H 'Content-Type: text/plain' --data-binary @src/test/curl/resources/small.txt "localhost:8080/s3/upload/$scope/small.txt"
+curl -u user-a:change-me -o out.txt localhost:8080/s3/download/$scope/small.txt
+
+curl -u user-a:change-me -H 'Content-Type: text/plain' --data-binary @src/test/curl/resources/document.pdf "localhost:8080/s3/upload/$scope/document.pdf"
+curl -u user-a:change-me -o out.pdf localhost:8080/s3/download/$scope/document.pdf
 
 # multipart upload
-curl -u user-a:change-me -F 'image.png=@src/test/curl/resources/image.png' -F 'data.json=@src/test/curl/resources/data.json' localhost:8080/s3/multipart-upload/my-scope
+curl -u user-a:change-me -F 'image.png=@src/test/curl/resources/image.png' -F 'data.json=@src/test/curl/resources/data.json' "localhost:8080/s3/multipart-upload/$scope"
 
-# direct presigned upload
-url1=$(curl -u user-a:change-me 'localhost:8080/s3/pre-signed/my-scope/presigned-pom.xml?method=PUT' | jq -r '.url')
-curl -X PUT --data-binary @pom.xml "$url1"
-# direct presigned download
-url2=$(curl -u user-a:change-me 'localhost:8080/s3/pre-signed/my-scope/presigned-pom.xml?method=GET' | jq -r '.url')
-# Above request results in sth. like 'http://localhost:9000/v1-01/my-scope/pom.xml?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...&X-Amz-Expires=3600&X-Amz-Signature=...'
-curl -o presigned-pom.xml "$url2"
-diff pom.xml presigned-pom.xml && echo "Content is equal"; rm presigned-pom.xml
+# --- Tests using pre-signed URLs ---
+scope=my-scope-$RANDOM
+# presigned upload using PUT
+url_put=$(curl -u user-a:change-me "localhost:8080/s3/pre-signed/$scope/presigned-put.xml?method=PUT" | jq -r '.url')
+echo curl --silent -X PUT --data-binary @pom.xml "$url_put"
+curl --silent -X PUT --data-binary @pom.xml "$url_put"
 
-# direct presigned upload with a form (POST)
-json=$(curl -u user-a:change-me 'localhost:8080/s3/pre-signed/my-scope/presigned-post.xml?method=POST&content-type=text/xml')
+# presigned download for comparison
+url_get=$(curl -u user-a:change-me "localhost:8080/s3/pre-signed/$scope/presigned-put.xml?method=GET" | jq -r '.url')
+# Above request results in sth. like 'http://localhost:9000/v1-01/$scope/pom.xml?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...&X-Amz-Expires=3600&X-Amz-Signature=...'
+echo curl -s -o _presigned-put.xml "$url_get"
+curl -s -o _presigned-put.xml "$url_get"
+diff pom.xml _presigned-put.xml && echo "Content is equal"; rm _presigned-put.xml
+
+# presigned upload using POST and multipart/form-data
+json=$(curl -u user-a:change-me "localhost:8080/s3/pre-signed/$scope/presigned-post.xml?method=POST&content-type=text/xml")
 fields=(); while IFS= read -r field; do fields+=(--form-string "$field"); done < <(jq -r '.formFields | to_entries[] | "\(.key)=\(.value)"' <<< "$json" | tr -d '\r')
-curl "${fields[@]}" -F 'file=@pom.xml' "$(jq -r '.url' <<< "$json")"
+url_post=$(jq -r '.url' <<< "$json")
+echo curl "${fields[@]}" -F 'file=@pom.xml' "$url_post"
+curl "${fields[@]}" -F 'file=@pom.xml' "$url_post"
+
+# presigned download for comparison
+url_get=$(curl -u user-a:change-me "localhost:8080/s3/pre-signed/$scope/presigned-post.xml?method=GET" | jq -r '.url')
+# Above request results in sth. like 'http://localhost:9000/v1-01/$scope/pom.xml?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...&X-Amz-Expires=3600&X-Amz-Signature=...'
+echo curl -s -o _presigned-post.xml "$url_get"
+curl -s -o _presigned-post.xml "$url_get"
+diff pom.xml _presigned-post.xml && echo "Content is equal"; rm _presigned-post.xml
 ```
 
 ## Buckets
